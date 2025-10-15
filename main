@@ -1,0 +1,59 @@
+import requests
+import pandas as pd
+from openpyxl import Workbook
+
+# === CONFIGURAÇÃO ===
+PLAYER_NICK = "CabrownieS2"
+UNITEAPI_PROFILE = f"https://uniteapi.dev/api/players/{PLAYER_NICK}/matches"  # endpoint oficial
+OUTPUT_FILE = "Unite_Tournament_Stats.xlsx"
+
+# Se o UniteAPI exigir token, coloque aqui:
+API_TOKEN = None  # "Bearer SEU_TOKEN_AQUI"
+
+headers = {}
+if API_TOKEN:
+    headers = {"Authorization": API_TOKEN, "Accept": "application/json"}
+
+# === BUSCAR DADOS ===
+response = requests.get(UNITEAPI_PROFILE, headers=headers)
+if response.status_code != 200:
+    raise Exception(f"Erro ao acessar UniteAPI: {response.status_code}")
+
+data = response.json()
+
+# === FILTRAR PARTIDAS DE TORNEIO ===
+matches = [m for m in data.get("matches", []) if "tournament" in m.get("matchType", "").lower()]
+
+# === COLETAR ESTATÍSTICAS POR JOGADOR E POKÉMON ===
+player_stats = {}
+
+for match in matches:
+    for team in match.get("teams", []):
+        for player in team.get("players", []):
+            username = player.get("username")
+            character = player.get("characterName")
+            win = player.get("win", False)
+            
+            if username not in player_stats:
+                player_stats[username] = {}
+            if character not in player_stats[username]:
+                player_stats[username][character] = {"matches": 0, "wins": 0}
+            
+            player_stats[username][character]["matches"] += 1
+            if win:
+                player_stats[username][character]["wins"] += 1
+
+# === CRIAR DATAFRAME PARA EXCEL ===
+rows = []
+for player, chars in player_stats.items():
+    for char, stats in chars.items():
+        matches_count = stats["matches"]
+        wins_count = stats["wins"]
+        win_rate = round((wins_count / matches_count) * 100, 1)
+        rows.append([player, char, matches_count, wins_count, f"{win_rate}%"])
+
+df = pd.DataFrame(rows, columns=["Jogador", "Pokémon", "Partidas", "Vitórias", "% de Vitórias"])
+
+# === SALVAR EM EXCEL ===
+df.to_excel(OUTPUT_FILE, index=False)
+print(f"Arquivo gerado: {OUTPUT_FILE}")
